@@ -52,7 +52,7 @@ async function fn(action, body = {}) {
   if (!r.ok || j.error) throw new Error(j.error || 'Something went wrong');
   return j;
 }
-const crest = (s = 40) => `<img src="crest.svg" width="${s}" height="${s}" alt="Ranger Road FC crest">`;
+const crest = (s = 40) => `<img src="crest.png" width="${s}" height="${s}" alt="Ranger Road FC crest">`;
 const name = m => m ? (m.nickname || m.first_name) : 'Unknown';
 const fullName = m => m ? `${m.first_name} ${m.last_name || ''}`.trim() : '';
 const initials = m => (name(m) || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
