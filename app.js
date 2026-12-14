@@ -391,12 +391,12 @@ function matchTab(el) {
   const results = S.matches.filter(m => m.status === 'finished');
   el.innerHTML = `<div style="margin-top:6px"><div class="eyebrow">MATCH NIGHT</div><h1>The pitch is waiting.</h1></div>${body}
     ${results.length ? `<section class="card"><h2>Tonight’s results</h2>${nightTable()}<div class="list" style="margin-top:10px">${results.map(m => `<div class="li"><span class="mute small">M${m.seq}</span><span class="grow">${esc(S.teamById[m.home_team_id]?.name)} <b>${scoreOf(m, m.home_team_id)} – ${scoreOf(m, m.away_team_id)}</b> ${esc(S.teamById[m.away_team_id]?.name)}</span>${canRun() ? `<button class="link small" data-reopen="${m.id}">Edit</button>` : ''}</div>`).join('')}</div></section>` : ''}
-    <section class="card"><h2>TV screen</h2><p class="mute small">Open this link on the TV browser, a laptop, or a mirrored phone or iPad. It shows a clean scoreboard with no controls, and plays the sounds.</p>
+    <section class="card"><h2>TV screen</h2><p class="mute small">Open this link on the TV browser, a laptop, or a mirrored phone or iPad. It shows a clean scoreboard and plays the sounds. Running it from the same phone? Tap the TV screen any time and the match controls pop up, then hide again.</p>
       <div class="row wrap" style="margin-top:10px"><a class="btn" href="${esc(tvLink)}" target="_blank" rel="noopener">Open TV screen</a><button class="btn ghost" data-act="copytv">Copy link</button></div>
       <label class="switch" style="margin-top:10px">Gussie mode 🍻<input type="checkbox" id="gussie" ${n.gussie ? 'checked' : ''}></label>
-      <details class="small mute" style="margin-top:6px"><summary>Apple TV steps</summary><ol><li>Join the same Wi-Fi as the Apple TV.</li><li>Open the TV screen link and turn your device sideways.</li><li>Control Centre → Screen Mirroring → pick the Apple TV.</li><li>Run the match from another phone.</li></ol></details></section>`;
+      <details class="small mute" style="margin-top:6px"><summary>Apple TV steps</summary><ol><li>Join the same Wi-Fi as the Apple TV.</li><li>Open the TV screen link and turn your phone sideways.</li><li>Control Centre → Screen Mirroring → pick the Apple TV.</li><li>Tap the screen for controls: start, goals, pause, finish. They hide after a few seconds.</li><li>Or run the match from a second phone, so the TV never shows the controls.</li></ol></details></section>`;
   el.querySelectorAll('[data-act=manage]').forEach(b => b.onclick = manageSheet);
-  el.querySelector('[data-act=start]')?.addEventListener('click', startMatch);
+  el.querySelector('[data-act=start]')?.addEventListener('click', () => startMatch());
   el.querySelector('[data-act=pause]')?.addEventListener('click', () => togglePause(live));
   el.querySelector('[data-act=finish]')?.addEventListener('click', () => finishMatch(live));
   el.querySelector('[data-act=players]')?.addEventListener('click', () => playersSheet(live));
@@ -407,8 +407,8 @@ function matchTab(el) {
   el.querySelector('[data-act=copytv]').onclick = async () => { try { await navigator.clipboard.writeText(tvLink); toast('Link copied'); } catch { toast(tvLink); } };
   el.querySelector('#gussie').onchange = e => run(sb.rpc('set_gussie', { p_night: n.id, p_on: e.target.checked }), e.target.checked ? 'Gussie mode on 🍻' : 'Gussie mode off');
 }
-async function startMatch() {
-  const h = document.getElementById('home').value, a = document.getElementById('away').value;
+async function startMatch(h, a) {
+  h = h || document.getElementById('home').value; a = a || document.getElementById('away').value;
   if (h === a) return toast('Pick two different teams');
   const n = S.night; const mins = +(n.match_minutes || S.settings.match_minutes || 8);
   const m = await run(sb.from('matches').insert({ night_id: n.id, seq: (Math.max(0, ...S.matches.map(x => x.seq)) + 1), home_team_id: h, away_team_id: a, duration_s: Math.round(mins * 60), status: 'live', run_started_at: new Date(now()).toISOString(), elapsed_ms: 0 }).select().single());
@@ -695,11 +695,11 @@ async function moreTab(el) {
     <button class="li" data-act="profile" style="width:100%;text-align:left">${avatar(S.me, 'sm')}<span class="grow"><b>My profile</b><br><span class="small mute">Name, nickname, photo, birthday</span></span>›</button>
     <button class="li" data-act="mystats" style="width:100%;text-align:left"><span class="grow"><b>My stats & player card</b></span>›</button>
     ${isTreasurer() ? '<button class="li" data-act="treasury" style="width:100%;text-align:left"><span class="grow"><b>Club money</b><br><span class="small mute">Confirm payments, balances, levies, nudges</span></span>›</button>' : ''}
-    ${isOwner() ? '<button class="li" data-act="members" style="width:100%;text-align:left"><span class="grow"><b>Members</b><br><span class="small mute">Names, roles, reset links, invite</span></span>›</button><button class="li" data-act="settings" style="width:100%;text-align:left"><span class="grow"><b>Club settings & teams</b><br><span class="small mute">Kick-off, cutoff, match length, subs, bib colours</span></span>›</button>' : ''}
+    ${isOwner() ? '<button class="li" data-act="members" style="width:100%;text-align:left"><span class="grow"><b>Members</b><br><span class="small mute">Names, roles, reset links, invite</span></span>›</button><button class="li" data-act="settings" style="width:100%;text-align:left"><span class="grow"><b>Club settings & teams</b><br><span class="small mute">Kick-off, cutoff, match length, subs, bib colours</span></span>›</button><button class="li" data-act="gussie" style="width:100%;text-align:left"><span class="grow"><b>Gussie gallery 🍻</b><br><span class="small mute">Photos and clips for Gussie-mode goals</span></span>›</button>' : ''}
     <button class="li" data-act="install" style="width:100%;text-align:left"><span class="grow"><b>Put the app on your home screen</b></span>›</button>
     <button class="li" data-act="signout" style="width:100%;text-align:left"><span class="grow"><b>Sign out</b></span></button></div></section>
    ${sponsorsHtml()}`;
-  const act = { pay: paySheet, ledger: ledgerSheet, profile: profileSheet, mystats: () => playerSheet(S.me.id), treasury: treasurySheet, members: membersSheet, settings: settingsSheet, install: installSheet, signout: async () => { await sb.auth.signOut(); location.href = origin; } };
+  const act = { pay: paySheet, ledger: ledgerSheet, profile: profileSheet, mystats: () => playerSheet(S.me.id), treasury: treasurySheet, members: membersSheet, settings: settingsSheet, gussie: gussieSheet, install: installSheet, signout: async () => { await sb.auth.signOut(); location.href = origin; } };
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => act[b.dataset.act]());
 }
 function paySheet() {
@@ -933,8 +933,8 @@ async function linkPage(token) {
 const tvState = { cues: {}, lastGoals: null, started: false, muted: false };
 function tvPage() {
   document.body.classList.add('tv'); document.body.style.paddingBottom = '0';
-  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Sound needs one tap to start.</p></div>`;
-  document.getElementById('go').onclick = () => { tvState.started = true; audio(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
+  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Sound needs one tap to start.${canRun() ? '<br>Tip: tap the screen any time for the match controls.' : ''}</p></div>`;
+  document.getElementById('go').onclick = () => { tvState.started = true; audio(); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
 }
 function tvRender() {
   if (!tvState.started) return;
@@ -943,6 +943,7 @@ function tvRender() {
   const ids = new Set(S.goals.map(g => g.id));
   if (tvState.lastGoals) { const fresh = S.goals.filter(g => !tvState.lastGoals.has(g.id) && live && g.match_id === live.id); if (fresh.length) goalFx(fresh[fresh.length - 1]); else S.goals.filter(g => tvState.lastGoals.has(g.id)).forEach(g => { const prev = tvState.scorers?.[g.id]; if (prev !== undefined && prev !== g.scorer_id && g.scorer_id && !$fx.hidden) goalFx(g, true); }); }
   tvState.lastGoals = ids; tvState.scorers = Object.fromEntries(S.goals.map(g => [g.id, g.scorer_id]));
+  if (n.gussie) loadGussie();
   let mid;
   if (live) {
     const H = S.teamById[live.home_team_id], A = S.teamById[live.away_team_id];
@@ -967,6 +968,7 @@ function tvRender() {
   $app.innerHTML = `<div class="tvwrap"><div class="tvtop">${crest(70)}<span>RANGER ROAD FC<br><span style="font-size:1.4vw;color:#94a3b8">${esc(dayLabel(n.night_date))}</span></span><span style="flex:1"></span>${n.gussie ? '<span class="pill" style="font-size:1.6vw">🍻 GUSSIE MODE</span>' : ''}<button class="btn line" id="mute">${tvState.muted ? '🔇' : '🔊'}</button></div>${mid}
     <div class="tvfoot"><span>Proudly sponsored by ${SPONSORS.map(s => `<img src="${esc(s.logo)}" alt="${esc(s.name)}" style="height:4vh;border-radius:.6vh;vertical-align:middle;margin-left:1vw">`).join('')}</span><span>rangerroadfc</span></div></div>`;
   document.getElementById('mute').onclick = () => { tvState.muted = !tvState.muted; tvRender(); };
+  if (tvc.open) tvCtlFill();
 }
 let actx;
 function audio() { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch { } }
@@ -998,17 +1000,133 @@ function tvCues(m, rem) {
 function goalFx(g, update) {
   const p = S.byId[g.scorer_id]; const n = S.night;
   const t = S.teamById[g.team_id];
+  const who = p ? name(p) : '';
+  const capHtml = () => (n.gussie && g.own_goal) ? `<div class="goal" style="font-size:9vw">YOU OWE A BEER 🍺</div><div class="who">${esc(who)}</div>`
+    : `<div class="goal" style="color:${esc(t.color)}">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div><div class="who">${esc(who || t.name)}</div>`;
+  if (update && $fx.classList.contains('media') && !$fx.hidden) {
+    const c = $fx.querySelector('.cap'); if (c) c.innerHTML = capHtml();
+    clearTimeout(goalFx.t); goalFx.t = setTimeout(() => { $fx.hidden = true; $fx.innerHTML = ''; }, 7000); return;
+  }
+  const med = (n.gussie && !update) ? pickGussie() : null;
   let html;
-  if (n.gussie && g.own_goal) html = `<div><div class="emoji">🍺</div><div class="goal" style="font-size:9vw">YOU OWE A BEER</div><div class="who">${esc(name(p))}</div></div>`;
-  else if (n.gussie) { const v = ['⚽👙⚽', '🥥🥥', '😉 boing boing']; html = `<div><div class="emoji">${v[rand(v.length)]}</div><div class="goal" style="color:${esc(t.color)}">GOAL!</div><div class="who">${esc(p ? name(p) : '')}</div></div>`; }
+  if (med) {
+    const anim = ['run', 'kb', 'rise'][rand(3)];
+    html = (med.kind === 'video' ? `<video class="bgm" src="${esc(med.url)}" muted autoplay loop playsinline></video>`
+      : `<img class="bgblur" src="${esc(med.url)}" alt=""><img class="bgm ${anim}" src="${esc(med.url)}" alt="">`) + `<div class="cap">${capHtml()}</div>`;
+  } else if (n.gussie && g.own_goal) html = `<div><div class="emoji">🍺</div><div class="goal" style="font-size:9vw">YOU OWE A BEER</div><div class="who">${esc(who)}</div></div>`;
+  else if (n.gussie) { const v = ['⚽👙⚽', '🥥🥥', '😉 boing boing']; html = `<div><div class="emoji">${v[rand(v.length)]}</div><div class="goal" style="color:${esc(t.color)}">GOAL!</div><div class="who">${esc(who)}</div></div>`; }
   else html = `<div><div class="goal" style="color:${esc(t.color)}">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div><div class="who">${p ? `${esc(name(p))} · ${S.goals.filter(x => x.scorer_id === g.scorer_id && !x.own_goal).length} tonight` : esc(t.name)}</div></div>`;
   if (!update) {
     if (n.gussie) { say(g.own_goal ? 'Oh dear. You owe a beer.' : ['Ah yeah!', 'Oooh yeah baby', 'Boing boing'][rand(3)], 0.9, 0.8); }
     else { crowd(); setTimeout(() => say(['Goal!', 'Laduma!', 'Gooooal!'][rand(3)], 0.85, 1.1), 200); }
     const hat = p && !g.own_goal && S.goals.filter(x => x.scorer_id === g.scorer_id && x.match_id === g.match_id && !x.own_goal).length === 3;
-    if (hat) html += `<div class="who" style="margin-top:2vh">🎩 HAT-TRICK!</div>`;
+    if (hat && !med) html += `<div class="who" style="margin-top:2vh">🎩 HAT-TRICK!</div>`;
   }
-  $fx.innerHTML = html; $fx.hidden = false; clearTimeout(goalFx.t); goalFx.t = setTimeout(() => $fx.hidden = true, 5000);
+  $fx.classList.toggle('media', !!med);
+  $fx.innerHTML = html; $fx.hidden = false; clearTimeout(goalFx.t); goalFx.t = setTimeout(() => { $fx.hidden = true; $fx.innerHTML = ''; }, med ? 7000 : 5000);
+}
+
+// ---------- Gussie gallery ----------
+const gussie = { list: [], t: 0, last: -1, busy: false };
+async function loadGussie(force) {
+  if (gussie.busy || (!force && gussie.t && Date.now() - gussie.t < 30 * 60000)) return;
+  gussie.busy = true;
+  try {
+    const { data } = await sb.from('gussie_media').select('*');
+    if (!data?.length) { gussie.list = []; gussie.t = Date.now(); return; }
+    const { data: su } = await sb.storage.from('gussie').createSignedUrls(data.map(x => x.path), 43200);
+    gussie.list = data.map(x => ({ kind: x.kind, url: (su || []).find(s => s.path === x.path)?.signedUrl })).filter(x => x.url);
+    gussie.list.forEach(x => { if (x.kind === 'image') { const i = new Image(); i.src = x.url; } });
+    gussie.t = Date.now();
+  } finally { gussie.busy = false; }
+}
+function pickGussie() {
+  const L = gussie.list; if (!L.length) return null;
+  let i = rand(L.length); if (L.length > 1 && i === gussie.last) i = (i + 1) % L.length;
+  gussie.last = i; return L[i];
+}
+async function gussieSheet() {
+  const { data } = await sb.from('gussie_media').select('*').order('created_at', { ascending: false });
+  const list = data || []; const urls = {};
+  if (list.length) { const { data: su } = await sb.storage.from('gussie').createSignedUrls(list.map(x => x.path), 3600); (su || []).forEach(x => urls[x.path] = x.signedUrl); }
+  sheet(`<h2>Gussie gallery 🍻</h2><p class="mute small">Photos, GIFs and short clips that fill the TV when someone scores in Gussie mode. A different one each goal. Only owners can add or remove them. Keep it cheeky, not explicit, and only use pictures you’re allowed to share. Up to 50 MB each.</p>
+    <label class="btn full" style="margin-top:12px">+ Add photos or clips<input type="file" id="gf" accept="image/*,video/mp4,video/webm,video/quicktime" multiple hidden></label>
+    <div class="ggrid" style="margin-top:12px">${list.map(x => `<div class="gi">${x.kind === 'video' ? `<video src="${esc(urls[x.path] || '')}" muted playsinline loop autoplay></video>` : `<img src="${esc(urls[x.path] || '')}" alt="">`}<button data-del="${x.id}" data-path="${esc(x.path)}" aria-label="Remove">✕</button></div>`).join('') || '<p class="mute">Nothing yet. Add a few!</p>'}</div>`, p => {
+    p.querySelector('#gf').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return; toast(`Uploading ${files.length}…`); let ok = 0;
+      for (const f of files) {
+        if (f.size > 50 * 1024 * 1024) { toast(`${f.name} is over 50 MB`); continue; }
+        const path = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${f.name.replace(/[^\w.]/g, '').slice(-40)}`;
+        const { error } = await sb.storage.from('gussie').upload(path, f, { contentType: f.type || undefined });
+        if (error) { toast(error.message); continue; }
+        await sb.from('gussie_media').insert({ path, kind: (f.type || '').startsWith('video') ? 'video' : 'image', added_by: S.me.id }); ok++;
+      }
+      if (ok) toast(`${ok} added 🍻`); gussieSheet();
+    };
+    p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sb.storage.from('gussie').remove([b.dataset.path]); await run(sb.from('gussie_media').delete().eq('id', b.dataset.del), 'Removed'); gussieSheet(); });
+  });
+}
+
+// ---------- TV controls (run the match from the TV device) ----------
+const tvc = { open: false, t: 0 };
+function tvControls() {
+  if (!canRun() || document.getElementById('tvctl')) return;
+  const bar = document.createElement('div'); bar.id = 'tvctl'; bar.className = 'tvctl'; document.body.appendChild(bar);
+  setTimeout(() => document.addEventListener('click', e => { if (!tvState.started || e.target.closest('#tvctl,#tvpick,#mute,#go')) return; tvShowCtl(!tvc.open); }), 0);
+}
+function tvShowCtl(on) {
+  const bar = document.getElementById('tvctl'); if (!bar) return;
+  tvc.open = on; if (on) tvCtlFill(); bar.classList.toggle('on', on); tvPoke();
+}
+function tvPoke() { clearTimeout(tvc.t); if (tvc.open) tvc.t = setTimeout(() => tvShowCtl(false), 8000); }
+function tvCtlFill() {
+  const bar = document.getElementById('tvctl'); if (!bar) return;
+  const n = S.night, live = liveMatch(), ts = nightTeams();
+  const gus = `<button data-a="gus" class="d">${n.gussie ? '🍻 Gussie on' : '🍻 Gussie off'}</button>`;
+  if (!ts.length) bar.innerHTML = `<span>Draw the teams in the app first.</span>`;
+  else if (live) {
+    const H = S.teamById[live.home_team_id], A = S.teamById[live.away_team_id];
+    bar.innerHTML = `<button data-g="${H.id}" style="background:${esc(H.color)};color:${esc(H.text_color)}">+ ${esc(H.name)} goal</button>
+      <button data-a="pause" class="w">${live.status === 'paused' ? '▶ Resume' : '❚❚ Pause'}</button>
+      <button data-g="${A.id}" style="background:${esc(A.color)};color:${esc(A.text_color)}">+ ${esc(A.name)} goal</button>
+      <button data-a="finish" class="${remainMs(live) <= 0 ? 'w' : 'd'}">Finish</button>${gus}`;
+  } else if (n.status !== 'complete') {
+    const keep = [bar.querySelector('#th')?.value, bar.querySelector('#ta')?.value]; const [h, a] = keep[0] ? keep : suggestPair();
+    const opts = sel => ts.map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+    bar.innerHTML = `<select id="th">${opts(h)}</select><span>v</span><select id="ta">${opts(a)}</select><button data-a="start" class="w">▶ Start ${n.match_minutes || S.settings.match_minutes || 8}-min match</button>${gus}`;
+  } else bar.innerHTML = `<span>Night complete. Fines meeting time 🍻</span>`;
+  bar.querySelectorAll('select').forEach(x => x.onchange = tvPoke);
+  bar.onclick = async e => {
+    tvPoke(); const b = e.target.closest('button'); if (!b) return; const lv = liveMatch();
+    if (b.dataset.g && lv) {
+      tvShowCtl(false);
+      const g = await run(sb.from('goals').insert({ match_id: lv.id, team_id: b.dataset.g, clock_ms: Math.round(Math.min(elapsedMs(lv), lv.duration_s * 1000)) }).select().single());
+      await loadNight(S.night.id); tvRender(); tvPick(g);
+    } else if (b.dataset.a === 'pause' && lv) { await togglePause(lv); tvCtlFill(); }
+    else if (b.dataset.a === 'finish' && lv) { await finishMatch(lv); tvShowCtl(false); }
+    else if (b.dataset.a === 'start') { const h = bar.querySelector('#th').value, a = bar.querySelector('#ta').value; if (h === a) return toast('Pick two different teams'); await startMatch(h, a); tvShowCtl(false); }
+    else if (b.dataset.a === 'gus') { await run(sb.rpc('set_gussie', { p_night: S.night.id, p_on: !S.night.gussie }), S.night.gussie ? 'Gussie mode off' : 'Gussie mode on 🍻'); await loadNight(S.night.id); if (S.night.gussie) loadGussie(true); tvRender(); tvCtlFill(); }
+  };
+}
+function tvPick(g) {
+  const m = S.matches.find(x => x.id === g.match_id); if (!m) return;
+  const t = S.teamById[g.team_id]; const other = m.home_team_id === g.team_id ? m.away_team_id : m.home_team_id;
+  const players = tid => { const ids = S.mp.filter(x => x.match_id === m.id && x.team_id === tid).map(x => x.member_id); return (ids.length ? ids : S.nt.filter(x => x.team_id === tid).map(x => x.member_id)).map(id => S.byId[id]).filter(Boolean); };
+  let el = document.getElementById('tvpick');
+  if (!el) { el = document.createElement('div'); el.id = 'tvpick'; el.className = 'tvpick'; document.body.appendChild(el); }
+  el.innerHTML = `<div class="row between"><h2>Who scored for ${esc(t.name)}?</h2><button class="btn ghost" data-x>Later</button></div>
+    <div class="namegrid">${players(g.team_id).map(p => `<button data-s="${p.id}">${esc(name(p))}</button>`).join('')}<button data-s="">❓ Unknown</button></div>
+    <div class="row between" style="margin-top:1.4vh"><span class="mute small">Own goal by ${esc(S.teamById[other]?.name)}:</span><button class="link" data-del>Remove this goal</button></div>
+    <div class="namegrid">${players(other).map(p => `<button data-og="${p.id}">${esc(name(p))}</button>`).join('')}</div>`;
+  el.hidden = false; clearTimeout(tvPick.t); tvPick.t = setTimeout(() => el.hidden = true, 20000);
+  el.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; el.hidden = true; clearTimeout(tvPick.t);
+    if ('s' in b.dataset) await run(sb.from('goals').update({ scorer_id: b.dataset.s || null, own_goal: false }).eq('id', g.id));
+    else if (b.dataset.og) { await run(sb.from('goals').update({ scorer_id: b.dataset.og, own_goal: true }).eq('id', g.id)); if (S.night.gussie) await sb.from('down_downs').insert({ night_id: S.night.id, member_id: b.dataset.og, reason: 'Own goal', created_by: S.me.id }); }
+    else if ('del' in b.dataset) { await run(sb.from('goals').delete().eq('id', g.id), 'Goal removed'); $fx.hidden = true; }
+    else return;
+    await loadNight(S.night.id); tvRender();
+  };
 }
 
 boot().catch(e => { console.error(e); $app.innerHTML = `<div class="auth">${crest(80)}<h2>Something went wrong</h2><p class="mute">${esc(e.message)}</p><a class="btn" href="${origin}">Try again</a></div>`; });
