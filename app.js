@@ -391,10 +391,10 @@ function matchTab(el) {
   const results = S.matches.filter(m => m.status === 'finished');
   el.innerHTML = `<div style="margin-top:6px"><div class="eyebrow">MATCH NIGHT</div><h1>The pitch is waiting.</h1></div>${body}
     ${results.length ? `<section class="card"><h2>Tonight’s results</h2>${nightTable()}<div class="list" style="margin-top:10px">${results.map(m => `<div class="li"><span class="mute small">M${m.seq}</span><span class="grow">${esc(S.teamById[m.home_team_id]?.name)} <b>${scoreOf(m, m.home_team_id)} – ${scoreOf(m, m.away_team_id)}</b> ${esc(S.teamById[m.away_team_id]?.name)}</span>${canRun() ? `<button class="link small" data-reopen="${m.id}">Edit</button>` : ''}</div>`).join('')}</div></section>` : ''}
-    <section class="card"><h2>TV screen</h2><p class="mute small">Open this link on the TV browser, a laptop, or a mirrored phone or iPad. It shows a clean scoreboard and plays the sounds. Running it from the same phone? Tap the TV screen any time and the match controls pop up, then hide again.</p>
+    <section class="card"><h2>TV screen</h2><p class="mute small">Open this link on the TV browser, a laptop, or a mirrored phone or iPad. It shows a clean scoreboard and plays the sounds. Running it from the same phone? Tap a team’s side of the screen to score, tap the clock to pause, and ⋯ for Gussie mode and sound.</p>
       <div class="row wrap" style="margin-top:10px"><a class="btn" href="${esc(tvLink)}" target="_blank" rel="noopener">Open TV screen</a><button class="btn ghost" data-act="copytv">Copy link</button></div>
       <label class="switch" style="margin-top:10px">Gussie mode 🍻<input type="checkbox" id="gussie" ${n.gussie ? 'checked' : ''}></label>
-      <details class="small mute" style="margin-top:6px"><summary>Apple TV steps</summary><ol><li>Join the same Wi-Fi as the Apple TV.</li><li>Open the TV screen link and turn your phone sideways.</li><li>Control Centre → Screen Mirroring → pick the Apple TV.</li><li>Tap the screen for controls: start, goals, pause, finish. They hide after a few seconds.</li><li>Or run the match from a second phone, so the TV never shows the controls.</li></ol></details></section>`;
+      <details class="small mute" style="margin-top:6px"><summary>Apple TV steps</summary><ol><li>Join the same Wi-Fi as the Apple TV.</li><li>Open the TV screen link and turn your phone sideways.</li><li>Control Centre → Screen Mirroring → pick the Apple TV.</li><li>Tap a team’s side to score, the clock to pause or finish, ⋯ for Gussie mode.</li><li>Or run the match from a second phone, so the TV never shows the controls.</li></ol></details></section>`;
   el.querySelectorAll('[data-act=manage]').forEach(b => b.onclick = manageSheet);
   el.querySelector('[data-act=start]')?.addEventListener('click', () => startMatch());
   el.querySelector('[data-act=pause]')?.addEventListener('click', () => togglePause(live));
@@ -933,7 +933,7 @@ async function linkPage(token) {
 const tvState = { cues: {}, lastGoals: null, started: false, muted: false };
 function tvPage() {
   document.body.classList.add('tv'); document.body.style.paddingBottom = '0';
-  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Sound needs one tap to start.${canRun() ? '<br>Tip: tap the screen any time for the match controls.' : ''}</p></div>`;
+  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Sound needs one tap to start.${canRun() ? '<br>Tap a team’s side to score. Tap the clock to pause.' : ''}</p></div>`;
   document.getElementById('go').onclick = () => { tvState.started = true; audio(); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
 }
 function tvRender() {
@@ -944,6 +944,25 @@ function tvRender() {
   if (tvState.lastGoals) { const fresh = S.goals.filter(g => !tvState.lastGoals.has(g.id) && live && g.match_id === live.id); if (fresh.length) goalFx(fresh[fresh.length - 1]); else S.goals.filter(g => tvState.lastGoals.has(g.id)).forEach(g => { const prev = tvState.scorers?.[g.id]; if (prev !== undefined && prev !== g.scorer_id && g.scorer_id && !$fx.hidden) goalFx(g, true); }); }
   tvState.lastGoals = ids; tvState.scorers = Object.fromEntries(S.goals.map(g => [g.id, g.scorer_id]));
   if (n.gussie) loadGussie();
+  const runner = canRun();
+  if (live || (ts.length >= 2 && n.status !== 'complete')) {
+    let html;
+    if (live) {
+      const H = S.teamById[live.home_team_id], A = S.teamById[live.away_team_id];
+      const rem = remainMs(live), up = rem <= 0;
+      const scorers = tid => S.goals.filter(g => g.match_id === live.id && g.team_id === tid).sort((x, y) => x.clock_ms - y.clock_ms).map(g => g.scorer_id ? name(S.byId[g.scorer_id]) + (g.own_goal ? ' (OG)' : '') : '⚽').join(' · ');
+      const side = T => `<div class="side" data-side="${T.id}" style="background:${esc(T.color)};color:${esc(T.text_color)}"><div class="tn2">${esc(T.name)}</div><div class="n2">${scoreOf(live, T.id)}</div><div class="sc2">${esc(scorers(T.id))}</div></div>`;
+      html = `${side(H)}${side(A)}<div class="mid2" data-clocktap><div class="clock2" data-clock="${live.id}">${mmss(rem)}</div><div class="st2">${up ? (runner ? 'TAP TO FINISH' : 'FULL TIME') : live.status === 'paused' ? 'PAUSED' : 'MATCH ' + live.seq}${n.gussie ? ' · 🍻' : ''}</div></div>`;
+    } else {
+      if (!tvState.next || !ts.some(t => t.id === tvState.next[0]) || !ts.some(t => t.id === tvState.next[1]) || tvState.nextFor !== S.matches.length) { tvState.next = suggestPair(); tvState.nextFor = S.matches.length; }
+      const [h, a] = tvState.next.map(id => S.teamById[id]);
+      const side = (T, k) => `<div class="side" data-pick="${k}" style="background:${esc(T.color)};color:${esc(T.text_color)}"><div class="tn2">${esc(T.name)}</div><div class="names2">${teamMembers(T.id).map(m => esc(name(m))).join('<br>')}</div>${runner && ts.length > 2 ? '<div class="hint2">tap to change</div>' : ''}</div>`;
+      html = `${side(h, 0)}${side(a, 1)}<div class="mid2"><div class="st2">${S.matches.length ? 'NEXT UP · MATCH ' + (S.matches.length + 1) : 'KICK-OFF ' + hm(n.kickoff_at)}${n.gussie ? ' · 🍻' : ''}</div>${runner ? '<button class="ko2" data-ko>▶ KICK OFF</button>' : '<div class="clock2" style="font-size:4vw">v</div>'}</div>`;
+    }
+    $app.innerHTML = `<div class="tv2">${html}</div>${runner ? '<button class="tvmenu" id="tvmenu" aria-label="Menu">⋯</button>' : ''}`;
+    if (runner) tvWire(live);
+    return;
+  }
   let mid;
   if (live) {
     const H = S.teamById[live.home_team_id], A = S.teamById[live.away_team_id];
@@ -968,7 +987,7 @@ function tvRender() {
   $app.innerHTML = `<div class="tvwrap"><div class="tvtop">${crest(70)}<span>RANGER ROAD FC<br><span style="font-size:1.4vw;color:#94a3b8">${esc(dayLabel(n.night_date))}</span></span><span style="flex:1"></span>${n.gussie ? '<span class="pill" style="font-size:1.6vw">🍻 GUSSIE MODE</span>' : ''}<button class="btn line" id="mute">${tvState.muted ? '🔇' : '🔊'}</button></div>${mid}
     <div class="tvfoot"><span>Proudly sponsored by ${SPONSORS.map(s => `<img src="${esc(s.logo)}" alt="${esc(s.name)}" style="height:4vh;border-radius:.6vh;vertical-align:middle;margin-left:1vw">`).join('')}</span><span>rangerroadfc</span></div></div>`;
   document.getElementById('mute').onclick = () => { tvState.muted = !tvState.muted; tvRender(); };
-  if (tvc.open) tvCtlFill();
+  if (runner) { const mb = document.createElement('button'); mb.className = 'tvmenu'; mb.id = 'tvmenu'; mb.textContent = '⋯'; document.body.querySelector('.tvwrap').appendChild(mb); tvWire(null); }
 }
 let actx;
 function audio() { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch { } }
@@ -1067,45 +1086,36 @@ async function gussieSheet() {
   });
 }
 
-// ---------- TV controls (run the match from the TV device) ----------
-const tvc = { open: false, t: 0 };
-function tvControls() {
-  if (!canRun() || document.getElementById('tvctl')) return;
-  const bar = document.createElement('div'); bar.id = 'tvctl'; bar.className = 'tvctl'; document.body.appendChild(bar);
-  setTimeout(() => document.addEventListener('click', e => { if (!tvState.started || e.target.closest('#tvctl,#tvpick,#mute,#go')) return; tvShowCtl(!tvc.open); }), 0);
+// ---------- TV controls: tap the screen itself ----------
+function tvControls() { }
+function tvWire(live) {
+  $app.querySelectorAll('[data-side]').forEach(el => el.onclick = async () => {
+    const lv = liveMatch(); if (!lv || remainMs(lv) <= 0) return;
+    const g = await run(sb.from('goals').insert({ match_id: lv.id, team_id: el.dataset.side, clock_ms: Math.round(Math.min(elapsedMs(lv), lv.duration_s * 1000)) }).select().single());
+    await loadNight(S.night.id); tvRender(); tvPick(g);
+  });
+  const ct = $app.querySelector('[data-clocktap]');
+  if (ct) ct.onclick = async () => { const lv = liveMatch(); if (!lv) return; if (remainMs(lv) <= 0) { await finishMatch(lv); } else await togglePause(lv); };
+  $app.querySelectorAll('[data-pick]').forEach(el => el.onclick = () => {
+    const ts = nightTeams().map(t => t.id); if (ts.length < 3) return;
+    const k = +el.dataset.pick, other = tvState.next[1 - k];
+    let i = ts.indexOf(tvState.next[k]); do { i = (i + 1) % ts.length; } while (ts[i] === other);
+    tvState.next[k] = ts[i]; tvRender();
+  });
+  const ko = $app.querySelector('[data-ko]'); if (ko) ko.onclick = async e => { e.stopPropagation(); await startMatch(tvState.next[0], tvState.next[1]); };
+  const mb = document.getElementById('tvmenu'); if (mb) mb.onclick = tvMenu;
 }
-function tvShowCtl(on) {
-  const bar = document.getElementById('tvctl'); if (!bar) return;
-  tvc.open = on; if (on) tvCtlFill(); bar.classList.toggle('on', on); tvPoke();
-}
-function tvPoke() { clearTimeout(tvc.t); if (tvc.open) tvc.t = setTimeout(() => tvShowCtl(false), 8000); }
-function tvCtlFill() {
-  const bar = document.getElementById('tvctl'); if (!bar) return;
-  const n = S.night, live = liveMatch(), ts = nightTeams();
-  const gus = `<button data-a="gus" class="d">${n.gussie ? '🍻 Gussie on' : '🍻 Gussie off'}</button>`;
-  if (!ts.length) bar.innerHTML = `<span>Draw the teams in the app first.</span>`;
-  else if (live) {
-    const H = S.teamById[live.home_team_id], A = S.teamById[live.away_team_id];
-    bar.innerHTML = `<button data-g="${H.id}" style="background:${esc(H.color)};color:${esc(H.text_color)}">+ ${esc(H.name)} goal</button>
-      <button data-a="pause" class="w">${live.status === 'paused' ? '▶ Resume' : '❚❚ Pause'}</button>
-      <button data-g="${A.id}" style="background:${esc(A.color)};color:${esc(A.text_color)}">+ ${esc(A.name)} goal</button>
-      <button data-a="finish" class="${remainMs(live) <= 0 ? 'w' : 'd'}">Finish</button>${gus}`;
-  } else if (n.status !== 'complete') {
-    const keep = [bar.querySelector('#th')?.value, bar.querySelector('#ta')?.value]; const [h, a] = keep[0] ? keep : suggestPair();
-    const opts = sel => ts.map(t => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
-    bar.innerHTML = `<select id="th">${opts(h)}</select><span>v</span><select id="ta">${opts(a)}</select><button data-a="start" class="w">▶ Start ${n.match_minutes || S.settings.match_minutes || 8}-min match</button>${gus}`;
-  } else bar.innerHTML = `<span>Night complete. Fines meeting time 🍻</span>`;
-  bar.querySelectorAll('select').forEach(x => x.onchange = tvPoke);
-  bar.onclick = async e => {
-    tvPoke(); const b = e.target.closest('button'); if (!b) return; const lv = liveMatch();
-    if (b.dataset.g && lv) {
-      tvShowCtl(false);
-      const g = await run(sb.from('goals').insert({ match_id: lv.id, team_id: b.dataset.g, clock_ms: Math.round(Math.min(elapsedMs(lv), lv.duration_s * 1000)) }).select().single());
-      await loadNight(S.night.id); tvRender(); tvPick(g);
-    } else if (b.dataset.a === 'pause' && lv) { await togglePause(lv); tvCtlFill(); }
-    else if (b.dataset.a === 'finish' && lv) { await finishMatch(lv); tvShowCtl(false); }
-    else if (b.dataset.a === 'start') { const h = bar.querySelector('#th').value, a = bar.querySelector('#ta').value; if (h === a) return toast('Pick two different teams'); await startMatch(h, a); tvShowCtl(false); }
-    else if (b.dataset.a === 'gus') { await run(sb.rpc('set_gussie', { p_night: S.night.id, p_on: !S.night.gussie }), S.night.gussie ? 'Gussie mode off' : 'Gussie mode on 🍻'); await loadNight(S.night.id); if (S.night.gussie) loadGussie(true); tvRender(); tvCtlFill(); }
+function tvMenu() {
+  let el = document.getElementById('tvpick');
+  if (!el) { el = document.createElement('div'); el.id = 'tvpick'; el.className = 'tvpick'; document.body.appendChild(el); }
+  const lv = liveMatch();
+  el.innerHTML = `<div class="strip"><button data-m="gus">${S.night.gussie ? '🍻 Gussie mode: ON' : '🍻 Gussie mode: off'}</button><button data-m="snd">${tvState.muted ? '🔇 Sound: off' : '🔊 Sound: on'}</button>${lv ? '<button data-m="fin">Finish match now</button>' : ''}<button data-m="x" class="ghost">Close</button></div>`;
+  el.hidden = false; clearTimeout(tvPick.t); tvPick.t = setTimeout(() => el.hidden = true, 10000);
+  el.onclick = async e => {
+    const b = e.target.closest('button'); if (!b) return; el.hidden = true; const m = b.dataset.m;
+    if (m === 'gus') { await run(sb.rpc('set_gussie', { p_night: S.night.id, p_on: !S.night.gussie }), S.night.gussie ? 'Gussie mode off' : 'Gussie mode on 🍻'); await loadNight(S.night.id); if (S.night.gussie) loadGussie(true); tvRender(); }
+    else if (m === 'snd') { tvState.muted = !tvState.muted; audio(); }
+    else if (m === 'fin' && liveMatch()) await finishMatch(liveMatch());
   };
 }
 function tvPick(g) {
@@ -1114,17 +1124,17 @@ function tvPick(g) {
   const players = tid => { const ids = S.mp.filter(x => x.match_id === m.id && x.team_id === tid).map(x => x.member_id); return (ids.length ? ids : S.nt.filter(x => x.team_id === tid).map(x => x.member_id)).map(id => S.byId[id]).filter(Boolean); };
   let el = document.getElementById('tvpick');
   if (!el) { el = document.createElement('div'); el.id = 'tvpick'; el.className = 'tvpick'; document.body.appendChild(el); }
-  el.innerHTML = `<div class="row between"><h2>Who scored for ${esc(t.name)}?</h2><button class="btn ghost" data-x>Later</button></div>
-    <div class="namegrid">${players(g.team_id).map(p => `<button data-s="${p.id}">${esc(name(p))}</button>`).join('')}<button data-s="">❓ Unknown</button></div>
-    <div class="row between" style="margin-top:1.4vh"><span class="mute small">Own goal by ${esc(S.teamById[other]?.name)}:</span><button class="link" data-del>Remove this goal</button></div>
-    <div class="namegrid">${players(other).map(p => `<button data-og="${p.id}">${esc(name(p))}</button>`).join('')}</div>`;
-  el.hidden = false; clearTimeout(tvPick.t); tvPick.t = setTimeout(() => el.hidden = true, 20000);
+  const main = () => `<div class="strip"><span class="lbl" style="background:${esc(t.color)};color:${esc(t.text_color)}">${esc(t.name)} goal</span>${players(g.team_id).map(p => `<button data-s="${p.id}">${esc(name(p))}</button>`).join('')}<button data-og class="ghost">Own goal</button><button data-del class="ghost">Undo</button></div>`;
+  el.innerHTML = main();
+  el.hidden = false; const arm = ms => { clearTimeout(tvPick.t); tvPick.t = setTimeout(() => el.hidden = true, ms); }; arm(12000);
   el.onclick = async e => {
-    const b = e.target.closest('button'); if (!b) return; el.hidden = true; clearTimeout(tvPick.t);
+    const b = e.target.closest('button'); if (!b) return;
+    if ('og' in b.dataset) { el.innerHTML = `<div class="strip"><span class="lbl">Own goal by</span>${players(other).map(p => `<button data-ogp="${p.id}">${esc(name(p))}</button>`).join('')}<button data-back class="ghost">Back</button></div>`; arm(12000); return; }
+    if ('back' in b.dataset) { el.innerHTML = main(); arm(12000); return; }
+    el.hidden = true; clearTimeout(tvPick.t);
     if ('s' in b.dataset) await run(sb.from('goals').update({ scorer_id: b.dataset.s || null, own_goal: false }).eq('id', g.id));
-    else if (b.dataset.og) { await run(sb.from('goals').update({ scorer_id: b.dataset.og, own_goal: true }).eq('id', g.id)); if (S.night.gussie) await sb.from('down_downs').insert({ night_id: S.night.id, member_id: b.dataset.og, reason: 'Own goal', created_by: S.me.id }); }
+    else if (b.dataset.ogp) { await run(sb.from('goals').update({ scorer_id: b.dataset.ogp, own_goal: true }).eq('id', g.id)); if (S.night.gussie) await sb.from('down_downs').insert({ night_id: S.night.id, member_id: b.dataset.ogp, reason: 'Own goal', created_by: S.me.id }); }
     else if ('del' in b.dataset) { await run(sb.from('goals').delete().eq('id', g.id), 'Goal removed'); $fx.hidden = true; }
-    else return;
     await loadNight(S.night.id); tvRender();
   };
 }
