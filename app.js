@@ -695,11 +695,11 @@ async function moreTab(el) {
     <button class="li" data-act="profile" style="width:100%;text-align:left">${avatar(S.me, 'sm')}<span class="grow"><b>My profile</b><br><span class="small mute">Name, nickname, photo, birthday</span></span>›</button>
     <button class="li" data-act="mystats" style="width:100%;text-align:left"><span class="grow"><b>My stats & player card</b></span>›</button>
     ${isTreasurer() ? '<button class="li" data-act="treasury" style="width:100%;text-align:left"><span class="grow"><b>Club money</b><br><span class="small mute">Confirm payments, balances, levies, nudges</span></span>›</button>' : ''}
-    ${isOwner() ? '<button class="li" data-act="members" style="width:100%;text-align:left"><span class="grow"><b>Members</b><br><span class="small mute">Names, roles, reset links, invite</span></span>›</button><button class="li" data-act="settings" style="width:100%;text-align:left"><span class="grow"><b>Club settings & teams</b><br><span class="small mute">Kick-off, cutoff, match length, subs, bib colours</span></span>›</button><button class="li" data-act="gussie" style="width:100%;text-align:left"><span class="grow"><b>Gussie gallery 🍻</b><br><span class="small mute">Photos and clips for Gussie-mode goals</span></span>›</button>' : ''}
+    ${isOwner() ? '<button class="li" data-act="members" style="width:100%;text-align:left"><span class="grow"><b>Members</b><br><span class="small mute">Names, roles, reset links, invite</span></span>›</button><button class="li" data-act="settings" style="width:100%;text-align:left"><span class="grow"><b>Club settings & teams</b><br><span class="small mute">Kick-off, cutoff, match length, subs, bib colours</span></span>›</button><button class="li" data-act="sounds" style="width:100%;text-align:left"><span class="grow"><b>Club sounds 🔊</b><br><span class="small mute">Crowd cheer, LADUMA shouts, whistle</span></span>›</button><button class="li" data-act="gussie" style="width:100%;text-align:left"><span class="grow"><b>Gussie gallery 🍻</b><br><span class="small mute">Photos and clips for Gussie-mode goals</span></span>›</button>' : ''}
     <button class="li" data-act="install" style="width:100%;text-align:left"><span class="grow"><b>Put the app on your home screen</b></span>›</button>
     <button class="li" data-act="signout" style="width:100%;text-align:left"><span class="grow"><b>Sign out</b></span></button></div></section>
    ${sponsorsHtml()}`;
-  const act = { pay: paySheet, ledger: ledgerSheet, profile: profileSheet, mystats: () => playerSheet(S.me.id), treasury: treasurySheet, members: membersSheet, settings: settingsSheet, gussie: gussieSheet, install: installSheet, signout: async () => { await sb.auth.signOut(); location.href = origin; } };
+  const act = { pay: paySheet, ledger: ledgerSheet, profile: profileSheet, mystats: () => playerSheet(S.me.id), treasury: treasurySheet, members: membersSheet, settings: settingsSheet, gussie: gussieSheet, sounds: soundsSheet, install: installSheet, signout: async () => { await sb.auth.signOut(); location.href = origin; } };
   el.querySelectorAll('[data-act]').forEach(b => b.onclick = () => act[b.dataset.act]());
 }
 function paySheet() {
@@ -955,7 +955,8 @@ const tvState = { cues: {}, lastGoals: null, started: false, muted: false };
 function tvPage() {
   document.body.classList.add('tv'); document.body.style.paddingBottom = '0';
   $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Tap to start. You should hear a whistle.<br>No sound? Turn the volume up, and on older iPhones flip the silent switch off.${canRun() ? '<br>Tap a team’s side to score, then tap who scored. Tap the clock to pause. ⋯ to edit goals.' : ''}</p></div>`;
-  document.getElementById('go').onclick = () => { tvState.started = true; audio(); setTimeout(() => whistle(1), 150); document.addEventListener('pointerdown', audio, { passive: true }); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
+  loadSounds();
+  document.getElementById('go').onclick = () => { tvState.started = true; audio(); unlockSounds(); setTimeout(() => whistle(1), 150); document.addEventListener('pointerdown', audio, { passive: true }); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
 }
 function tvRender() {
   if (!tvState.started) return;
@@ -1028,24 +1029,32 @@ function audio() {
   if (!speechReady && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechReady = true; } catch { } }
 }
 function noiseBuf(sec) { const len = Math.floor(actx.sampleRate * sec), buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = .99765 * b0 + w * .099; b1 = .963 * b1 + w * .2965; b2 = .57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * .1848) * .2; } return buf; }
-// Low crowd murmur that runs while a match is live
+// ---------- Club sounds: real recordings uploaded by owners ----------
+const snd = { list: {}, loaded: false };
+async function loadSounds() {
+  try {
+    const { data } = await sb.from('gussie_media').select('*').eq('kind', 'sound');
+    const L = {};
+    if (data?.length) {
+      const { data: su } = await sb.storage.from('gussie').createSignedUrls(data.map(x => x.path), 43200);
+      data.forEach(x => { const url = (su || []).find(s => s.path === x.path)?.signedUrl; if (!url || !x.slot) return; const a = new Audio(url); a.preload = 'auto'; a.setAttribute('playsinline', ''); if (x.slot === 'ambience') a.loop = true; (L[x.slot] ||= []).push(a); });
+    }
+    snd.list = L; snd.loaded = true;
+  } catch { }
+}
+// iPhones only let a page play a sound file after a tap has "touched" it once
+function unlockSounds() { Object.values(snd.list).flat().forEach(a => { a.muted = true; const p = a.play(); if (p) p.then(() => { a.pause(); a.currentTime = 0; a.muted = false; }).catch(() => { a.muted = false; }); else a.muted = false; }); }
+function playSlot(slot, vol = 1) {
+  if (tvState.muted) return false; const L = snd.list[slot]; if (!L?.length) return false;
+  const a = L[rand(L.length)]; try { a.pause(); a.currentTime = 0; a.volume = vol; a.play().catch(() => { }); } catch { } return true;
+}
 function crowdBed(on) {
-  if (!actx) return;
-  if (on && !tvState.muted) {
-    if (bed) return;
-    const s = actx.createBufferSource(); s.buffer = noiseBuf(6); s.loop = true;
-    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.5;
-    const g = actx.createGain(); g.gain.value = 0; const lfo = actx.createOscillator(), lg = actx.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 0.03; lfo.connect(lg); lg.connect(g.gain);
-    s.connect(f); f.connect(g); g.connect(actx.destination); s.start(); lfo.start();
-    g.gain.linearRampToValueAtTime(0.1, actx.currentTime + 2);
-    bed = { s, g, lfo };
-  } else if (bed) {
-    const b = bed; bed = null; b.g.gain.cancelScheduledValues(actx.currentTime); b.g.gain.setValueAtTime(b.g.gain.value, actx.currentTime); b.g.gain.linearRampToValueAtTime(0, actx.currentTime + 1.5);
-    setTimeout(() => { try { b.s.stop(); b.lfo.stop(); } catch { } }, 1700);
-  }
+  const a = snd.list.ambience?.[0]; if (!a) return;
+  if (on && !tvState.muted) { if (a.paused) { a.volume = 0.35; a.play().catch(() => { }); } }
+  else if (!a.paused) a.pause();
 }
 function whistle(times = 1) {
-  if (tvState.muted || !actx) return; audio();
+  if (tvState.muted) return; if (playSlot('whistle')) return; if (!actx) return; audio();
   for (let k = 0; k < times; k++) {
     const t0 = actx.currentTime + k * 0.55, len = times === 3 && k === 2 ? 1.1 : 0.4;
     const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
@@ -1062,7 +1071,7 @@ function crowd(sec = 3.5) {
   const g = actx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1.4, t0 + 0.35); g.gain.setValueAtTime(1.4, t0 + sec * 0.45); g.gain.linearRampToValueAtTime(0, t0 + sec);
   s.connect(f1); f1.connect(f2); f2.connect(g); g.connect(actx.destination); s.start(t0);
 }
-function say(text, rate = 1, pitch = 1) { if (tvState.muted || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = rate; u.pitch = pitch; u.lang = 'en-ZA'; speechSynthesis.speak(u); }
+function say(text, rate = 1, pitch = 1) { if (tvState.muted || !window.speechSynthesis) return;  const u = new SpeechSynthesisUtterance(text); u.rate = rate; u.pitch = pitch; u.lang = 'en-ZA'; speechSynthesis.speak(u); }
 function tvCues(m, rem) {
   const c = tvState.cues[m.id] ||= {}; const dur = m.duration_s * 1000;
   if (!c.kick && m.status === 'live' && dur - rem < 4000) { c.kick = 1; whistle(1); }
@@ -1091,8 +1100,8 @@ function goalFx(g, update) {
   else if (n.gussie) { const v = ['⚽👙⚽', '🥥🥥', '😉 boing boing']; html = `<div><div class="emoji">${v[rand(v.length)]}</div><div class="goal" style="color:${esc(t.color)}">GOAL!</div><div class="who">${esc(who)}</div></div>`; }
   else html = `<div><div class="goal" style="color:${esc(t.color)}">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div><div class="who">${p ? `${esc(name(p))} · ${S.goals.filter(x => x.scorer_id === g.scorer_id && !x.own_goal).length} tonight` : esc(t.name)}</div></div>`;
   if (!update) {
-    if (n.gussie) { say(g.own_goal ? 'Oh dear. You owe a beer.' : ['Ah yeah!', 'Oooh yeah baby', 'Boing boing'][rand(3)], 0.9, 0.8); }
-    else { crowd(); setTimeout(() => say(['Goal!', 'Laduma!', 'Gooooal!'][rand(3)], 0.85, 1.1), 200); }
+    if (n.gussie && g.own_goal) say('Oh dear. You owe a beer.', 0.9, 0.8);
+    else { if (!playSlot('cheer')) crowd(); setTimeout(() => { if (!playSlot('shout')) say(n.gussie ? ['Ah yeah!', 'Oooh yeah baby', 'Boing boing'][rand(3)] : ['Goal!', 'Laduma!', 'Gooooal!'][rand(3)], 0.85, 1.1); }, 250); }
     const hat = p && !g.own_goal && S.goals.filter(x => x.scorer_id === g.scorer_id && x.match_id === g.match_id && !x.own_goal).length === 3;
     if (hat && !med) html += `<div class="who" style="margin-top:2vh">🎩 HAT-TRICK!</div>`;
   }
@@ -1106,7 +1115,7 @@ async function loadGussie(force) {
   if (gussie.busy || (!force && gussie.t && Date.now() - gussie.t < 30 * 60000)) return;
   gussie.busy = true;
   try {
-    const { data } = await sb.from('gussie_media').select('*');
+    const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']);
     if (!data?.length) { gussie.list = []; gussie.t = Date.now(); return; }
     const { data: su } = await sb.storage.from('gussie').createSignedUrls(data.map(x => x.path), 43200);
     gussie.list = data.map(x => ({ kind: x.kind, url: (su || []).find(s => s.path === x.path)?.signedUrl })).filter(x => x.url);
@@ -1120,7 +1129,7 @@ function pickGussie() {
   gussie.last = i; return L[i];
 }
 async function gussieSheet() {
-  const { data } = await sb.from('gussie_media').select('*').order('created_at', { ascending: false });
+  const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']).order('created_at', { ascending: false });
   const list = data || []; const urls = {};
   if (list.length) { const { data: su } = await sb.storage.from('gussie').createSignedUrls(list.map(x => x.path), 3600); (su || []).forEach(x => urls[x.path] = x.signedUrl); }
   sheet(`<h2>Gussie gallery 🍻</h2><p class="mute small">Photos, GIFs and short clips that fill the TV when someone scores in Gussie mode. A different one each goal. Only owners can add or remove them. Keep it cheeky, not explicit, and only use pictures you’re allowed to share. Up to 50 MB each.</p>
@@ -1138,6 +1147,52 @@ async function gussieSheet() {
       if (ok) toast(`${ok} added 🍻`); gussieSheet();
     };
     p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sb.storage.from('gussie').remove([b.dataset.path]); await run(sb.from('gussie_media').delete().eq('id', b.dataset.del), 'Removed'); gussieSheet(); });
+  });
+}
+
+// ---------- Club sounds sheet (owners) ----------
+const SLOTS = [
+  ['cheer', 'Crowd cheer', 'Plays on every goal. A big stadium roar works best.'],
+  ['shout', 'Goal shouts', 'Someone screaming “LADUMAAA!” or “GOOOAL!”. Record a few of the guys. A random one plays each goal.'],
+  ['whistle', 'Referee whistle', 'Kick-off and full time.'],
+  ['ambience', 'Crowd in the background', 'Optional. Loops quietly while the clock runs.'],
+];
+const audioType = f => { const t = (f.type || '').split(';')[0]; if (t) return t; const e = (f.name || '').split('.').pop().toLowerCase(); return { mp3: 'audio/mpeg', m4a: 'audio/x-m4a', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf' }[e] || 'audio/mpeg'; };
+async function saveSound(slot, blob, filename) {
+  const type = audioType(blob); const ext = (filename || '').includes('.') ? filename.split('.').pop().replace(/\W/g, '') : (type.includes('mp4') ? 'm4a' : type.split('/')[1]);
+  const path = `sound-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const { error } = await sb.storage.from('gussie').upload(path, blob, { contentType: type });
+  if (error) throw error;
+  await run(sb.from('gussie_media').insert({ path, kind: 'sound', slot, added_by: S.me.id }));
+}
+async function soundsSheet() {
+  const { data } = await sb.from('gussie_media').select('*').eq('kind', 'sound').order('created_at');
+  const rows = data || []; const urls = {};
+  if (rows.length) { const { data: su } = await sb.storage.from('gussie').createSignedUrls(rows.map(x => x.path), 3600); (su || []).forEach(x => urls[x.path] = x.signedUrl); }
+  sheet(`<h2>Club sounds 🔊</h2><p class="mute small">Real sounds for the TV screen. Upload audio files (MP3, M4A, WAV) or record straight from your phone. Until something’s added here, the app uses its own basic beeps.</p>
+    ${SLOTS.map(([k, t, d]) => { const mine = rows.filter(r => r.slot === k); return `<div class="card" style="margin-top:12px"><b>${t}</b><p class="small mute" style="margin-top:2px">${d}</p>
+      ${mine.map((r, i) => `<div class="row" style="gap:8px;margin-top:8px;align-items:center"><button class="btn line" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button><span class="grow small">${t} ${mine.length > 1 ? i + 1 : ''}</span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
+      <div class="row" style="gap:8px;margin-top:10px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="${k}" hidden></label><button class="btn line" style="flex:1" data-rec="${k}">🎙 Record</button></div></div>`; }).join('')}`, p => {
+    p.querySelectorAll('[data-play]').forEach(b => b.onclick = () => { const a = new Audio(b.dataset.play); a.play().catch(() => toast('Couldn’t play that one')); });
+    p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sb.storage.from('gussie').remove([b.dataset.path]); await run(sb.from('gussie_media').delete().eq('id', b.dataset.del), 'Removed'); soundsSheet(); });
+    p.querySelectorAll('[data-up]').forEach(inp => inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) return toast('Keep sounds under 20 MB');
+      toast('Uploading…'); try { await saveSound(inp.dataset.up, f, f.name); toast('Added 🔊'); } catch (e) { toast(e.message || 'Upload failed'); } soundsSheet();
+    });
+    p.querySelectorAll('[data-rec]').forEach(b => b.onclick = async () => {
+      if (b.rec) { b.rec.stop(); return; }
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This phone can’t record here. Upload a file instead.');
+      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Allow the microphone to record'); }
+      const rec = new MediaRecorder(stream); const chunks = []; b.rec = rec;
+      rec.ondataavailable = e => e.data.size && chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach(t => t.stop()); clearTimeout(b.tm); b.rec = null;
+        const blob = new Blob(chunks, { type: (rec.mimeType || 'audio/mp4').split(';')[0] });
+        if (blob.size < 2000) { toast('Too short, try again'); return soundsSheet(); }
+        toast('Saving…'); try { await saveSound(b.dataset.rec, blob, ''); toast('Recorded 🔊'); } catch (e) { toast(e.message || 'Save failed'); } soundsSheet();
+      };
+      rec.start(); b.textContent = '■ Stop'; b.classList.add('danger'); b.tm = setTimeout(() => rec.state === 'recording' && rec.stop(), 8000);
+    });
   });
 }
 
@@ -1166,7 +1221,7 @@ function tvMenu() {
     const b = e.target.closest('button'); if (!b) return; el.hidden = true; const m = b.dataset.m;
     if (m === 'gus') { await run(sb.rpc('set_gussie', { p_night: S.night.id, p_on: !S.night.gussie }), S.night.gussie ? 'Gussie mode off' : 'Gussie mode on 🍻'); await loadNight(S.night.id); if (S.night.gussie) loadGussie(true); tvRender(); }
     else if (m === 'snd') { tvState.muted = !tvState.muted; audio(); tvRender(); }
-    else if (m === 'test') { audio(); whistle(1); setTimeout(() => crowd(2.5), 600); setTimeout(() => say('Laduma!', 0.85, 1.1), 900); }
+    else if (m === 'test') { audio(); whistle(1); setTimeout(() => { if (!playSlot('cheer')) crowd(2.5); }, 900); setTimeout(() => { if (!playSlot('shout')) say('Laduma!', 0.85, 1.1); }, 1300); }
     else if (m === 'fin' && liveMatch()) await finishMatch(liveMatch());
     else if (m === 'edit') tvEditGoals();
   };
