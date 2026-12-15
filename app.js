@@ -845,7 +845,7 @@ async function signinPage(msg) {
       <button class="btn huge" id="go">Sign in</button></div>
       <p class="small mute" style="margin-top:10px">Forgot your password? Ask Wayne or Dylano for a reset link.</p>
       <div class="card" style="margin-top:18px;text-align:left"><b>First time?</b><p class="small mute" style="margin-top:4px">Open the <b>join link</b> from the Ranger Road WhatsApp group. Tap your name and choose a password. Takes 20 seconds.</p>
-      <button class="link small" id="paste" style="margin-top:6px">Have the link? Paste it here</button><div id="pl" hidden class="form" style="margin-top:8px"><input class="i" id="lnk" placeholder="Paste the link"><button class="btn" id="lgo">Continue</button></div></div>`;
+      <button class="link small" id="paste" style="margin-top:6px">Have the link? Paste it here</button><div id="pl" class="form" style="margin-top:8px;display:none"><input class="i" id="lnk" placeholder="Paste the link"><button class="btn" id="lgo">Continue</button></div></div>`;
     const go = async () => {
       const nm = box.querySelector('#nm').value.trim(), pw = box.querySelector('#p').value;
       if (!nm) return toast('Type your name'); if (!pw) return toast('Type your password');
@@ -860,7 +860,7 @@ async function signinPage(msg) {
     };
     box.querySelector('#go').onclick = go;
     box.querySelector('#p').onkeydown = e => { if (e.key === 'Enter') go(); };
-    box.querySelector('#paste').onclick = () => { box.querySelector('#pl').hidden = false; box.querySelector('#lnk').focus(); };
+    box.querySelector('#paste').onclick = () => { box.querySelector("#pl").style.display = ""; box.querySelector('#lnk').focus(); };
     box.querySelector('#lgo').onclick = () => { try { const u = new URL(box.querySelector('#lnk').value.trim()); const j = u.searchParams.get('join'); if (j) { location.href = origin + '?join=' + encodeURIComponent(j); return; } const t = u.searchParams.get('rsvp'); if (t) { ls.set('rrfc_token', t); S.rsvpToken = t; signinPage(); } else toast('That doesn’t look like the club link'); } catch { toast('That doesn’t look like the club link'); } };
     return;
   }
