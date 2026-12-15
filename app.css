@@ -223,3 +223,6 @@ table.t td.n,table.t th.n{text-align:right}
 .tvpick .strip .ghost{background:#334155;color:#fff}
 .tvpick .strip .no{background:#dc2626;color:#fff}
 .tvpick .strip .lbl{background:transparent;color:#cbd5e1}
+
+.btn.soft{background:#e8eefc;color:var(--blue);box-shadow:none}
+.btn.soft.danger{background:#dc2626;color:#fff}
