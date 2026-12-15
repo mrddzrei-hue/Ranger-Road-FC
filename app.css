@@ -221,4 +221,5 @@ table.t td.n,table.t th.n{text-align:right}
 .tvpick .strip{display:flex;gap:1vw;align-items:center;overflow-x:auto;scrollbar-width:none}
 .tvpick .strip>*{flex:none;font:inherit;font-weight:900;font-size:max(15px,1.9vw);min-height:max(46px,8vh);padding:0 max(14px,2vw);border-radius:999px;border:0;background:#fff;color:var(--ink);display:flex;align-items:center}
 .tvpick .strip .ghost{background:#334155;color:#fff}
+.tvpick .strip .no{background:#dc2626;color:#fff}
 .tvpick .strip .lbl{background:transparent;color:#cbd5e1}
