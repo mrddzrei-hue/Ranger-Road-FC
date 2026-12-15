@@ -1037,7 +1037,7 @@ async function loadSounds() {
     const L = {};
     if (data?.length) {
       const { data: su } = await sb.storage.from('gussie').createSignedUrls(data.map(x => x.path), 43200);
-      data.forEach(x => { const url = (su || []).find(s => s.path === x.path)?.signedUrl; if (!url || !x.slot) return; const a = new Audio(url); a.preload = 'auto'; a.setAttribute('playsinline', ''); if (x.slot === 'ambience') a.loop = true; (L[x.slot] ||= []).push(a); });
+      data.forEach(x => { const url = (su || []).find(s => s.path === x.path)?.signedUrl; if (!url || !x.slot) return; const a = new Audio(url); if (x.slot === 'player') { if (x.member_id) (L['p:' + x.member_id] ||= []).push(a), a.preload = 'auto'; return; } a.preload = 'auto'; a.setAttribute('playsinline', ''); if (x.slot === 'ambience') a.loop = true; (L[x.slot] ||= []).push(a); });
     }
     snd.list = L; snd.loaded = true;
   } catch { }
@@ -1101,7 +1101,11 @@ function goalFx(g, update) {
   else html = `<div><div class="goal" style="color:${esc(t.color)}">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div><div class="who">${p ? `${esc(name(p))} · ${S.goals.filter(x => x.scorer_id === g.scorer_id && !x.own_goal).length} tonight` : esc(t.name)}</div></div>`;
   if (!update) {
     if (n.gussie && g.own_goal) say('Oh dear. You owe a beer.', 0.9, 0.8);
-    else { if (!playSlot('cheer')) crowd(); setTimeout(() => { if (!playSlot('shout')) say(n.gussie ? ['Ah yeah!', 'Oooh yeah baby', 'Boing boing'][rand(3)] : ['Goal!', 'Laduma!', 'Gooooal!'][rand(3)], 0.85, 1.1); }, 250); }
+    else {
+      if (!playSlot('cheer', n.gussie ? 0.6 : 1)) crowd();
+      const own = g.scorer_id && snd.list['p:' + g.scorer_id]?.length;
+      setTimeout(() => { if (own && playSlot('p:' + g.scorer_id)) return; if (n.gussie && playSlot('gussie')) return; if (!playSlot('shout')) say(n.gussie ? ['Ah yeah!', 'Oooh yeah baby', 'Boing boing'][rand(3)] : ['Goal!', 'Laduma!', 'Gooooal!'][rand(3)], 0.85, 1.1); }, own ? 600 : 250);
+    }
     const hat = p && !g.own_goal && S.goals.filter(x => x.scorer_id === g.scorer_id && x.match_id === g.match_id && !x.own_goal).length === 3;
     if (hat && !med) html += `<div class="who" style="margin-top:2vh">🎩 HAT-TRICK!</div>`;
   }
@@ -1156,14 +1160,15 @@ const SLOTS = [
   ['shout', 'Goal shouts', 'Someone screaming “LADUMAAA!” or “GOOOAL!”. Record a few of the guys. A random one plays each goal.'],
   ['whistle', 'Referee whistle', 'Kick-off and full time.'],
   ['ambience', 'Crowd in the background', 'Optional. Loops quietly while the clock runs.'],
+  ['gussie', 'Gussie mode sounds 🍻', 'Play instead of the goal shouts when Gussie mode is on. “Ahhh yeah…”'],
 ];
 const audioType = f => { const t = (f.type || '').split(';')[0]; if (t) return t; const e = (f.name || '').split('.').pop().toLowerCase(); return { mp3: 'audio/mpeg', m4a: 'audio/x-m4a', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf' }[e] || 'audio/mpeg'; };
-async function saveSound(slot, blob, filename) {
+async function saveSound(slot, blob, filename, member) {
   const type = audioType(blob); const ext = (filename || '').includes('.') ? filename.split('.').pop().replace(/\W/g, '') : (type.includes('mp4') ? 'm4a' : type.split('/')[1]);
   const path = `sound-${slot}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
   const { error } = await sb.storage.from('gussie').upload(path, blob, { contentType: type });
   if (error) throw error;
-  await run(sb.from('gussie_media').insert({ path, kind: 'sound', slot, added_by: S.me.id }));
+  await run(sb.from('gussie_media').insert({ path, kind: 'sound', slot, member_id: member || null, added_by: S.me.id }));
 }
 async function soundsSheet() {
   const { data } = await sb.from('gussie_media').select('*').eq('kind', 'sound').order('created_at');
@@ -1172,15 +1177,23 @@ async function soundsSheet() {
   sheet(`<h2>Club sounds 🔊</h2><p class="mute small">Real sounds for the TV screen. Upload audio files (MP3, M4A, WAV) or record straight from your phone. Until something’s added here, the app uses its own basic beeps.</p>
     ${SLOTS.map(([k, t, d]) => { const mine = rows.filter(r => r.slot === k); return `<div class="card" style="margin-top:12px"><b>${t}</b><p class="small mute" style="margin-top:2px">${d}</p>
       ${mine.map((r, i) => `<div class="row" style="gap:8px;margin-top:8px;align-items:center"><button class="btn soft" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button><span class="grow small">${t} ${mine.length > 1 ? i + 1 : ''}</span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
-      <div class="row" style="gap:8px;margin-top:10px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="${k}" hidden></label><button class="btn soft" style="flex:1" data-rec="${k}">🎙 Record</button></div></div>`; }).join('')}`, p => {
+      <div class="row" style="gap:8px;margin-top:10px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="${k}" hidden></label><button class="btn soft" style="flex:1" data-rec="${k}">🎙 Record</button></div></div>`; }).join('')}
+    <div class="card" style="margin-top:12px"><b>Player goal sounds ⭐</b><p class="small mute" style="margin-top:2px">A player’s own sound when <i>they</i> score, like “THE BADGER!” for Trevor. Plays after the cheer, instead of the normal shout.</p>
+      ${rows.filter(r => r.slot === 'player').map(r => `<div class="row" style="gap:8px;margin-top:8px;align-items:center"><button class="btn soft" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button><span class="grow small"><b>${esc(S.byId[r.member_id] ? name(S.byId[r.member_id]) : 'Player')}</b></span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
+      <select class="i" id="pp" style="margin-top:10px"><option value="">Choose a player…</option>${S.members.filter(m => m.active).sort((a, b) => name(a).localeCompare(name(b))).map(m => `<option value="${m.id}">${esc(name(m))}</option>`).join('')}</select>
+      <div class="row" style="gap:8px;margin-top:8px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="player" hidden></label><button class="btn soft" style="flex:1" data-rec="player">🎙 Record</button></div></div>`, p => {
+    const who = () => p.querySelector('#pp').value;
     p.querySelectorAll('[data-play]').forEach(b => b.onclick = () => { const a = new Audio(b.dataset.play); a.play().catch(() => toast('Couldn’t play that one')); });
     p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sb.storage.from('gussie').remove([b.dataset.path]); await run(sb.from('gussie_media').delete().eq('id', b.dataset.del), 'Removed'); soundsSheet(); });
     p.querySelectorAll('[data-up]').forEach(inp => inp.onchange = async () => {
       const f = inp.files[0]; if (!f) return; if (f.size > 20 * 1024 * 1024) return toast('Keep sounds under 20 MB');
-      toast('Uploading…'); try { await saveSound(inp.dataset.up, f, f.name); toast('Added 🔊'); } catch (e) { toast(e.message || 'Upload failed'); } soundsSheet();
+      if (inp.dataset.up === 'player' && !who()) { inp.value = ''; return toast('Choose the player first'); }
+      toast('Uploading…'); try { await saveSound(inp.dataset.up, f, f.name, inp.dataset.up === 'player' ? who() : null); toast('Added 🔊'); } catch (e) { toast(e.message || 'Upload failed'); } soundsSheet();
     });
     p.querySelectorAll('[data-rec]').forEach(b => b.onclick = async () => {
       if (b.rec) { b.rec.stop(); return; }
+      if (b.dataset.rec === 'player' && !who()) return toast('Choose the player first');
+      const forWho = b.dataset.rec === 'player' ? who() : null;
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This phone can’t record here. Upload a file instead.');
       let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast('Allow the microphone to record'); }
       const rec = new MediaRecorder(stream); const chunks = []; b.rec = rec;
@@ -1189,7 +1202,7 @@ async function soundsSheet() {
         stream.getTracks().forEach(t => t.stop()); clearTimeout(b.tm); b.rec = null;
         const blob = new Blob(chunks, { type: (rec.mimeType || 'audio/mp4').split(';')[0] });
         if (blob.size < 2000) { toast('Too short, try again'); return soundsSheet(); }
-        toast('Saving…'); try { await saveSound(b.dataset.rec, blob, ''); toast('Recorded 🔊'); } catch (e) { toast(e.message || 'Save failed'); } soundsSheet();
+        toast('Saving…'); try { await saveSound(b.dataset.rec, blob, '', forWho); toast('Recorded 🔊'); } catch (e) { toast(e.message || 'Save failed'); } soundsSheet();
       };
       rec.start(); b.textContent = '■ Stop'; b.classList.add('danger'); b.tm = setTimeout(() => rec.state === 'recording' && rec.stop(), 8000);
     });
