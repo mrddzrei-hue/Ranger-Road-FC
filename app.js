@@ -933,8 +933,8 @@ async function linkPage(token) {
 const tvState = { cues: {}, lastGoals: null, started: false, muted: false };
 function tvPage() {
   document.body.classList.add('tv'); document.body.style.paddingBottom = '0';
-  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Sound needs one tap to start.${canRun() ? '<br>Tap a team’s side to score, then tap who scored. Tap the clock to pause. ⋯ to edit goals.' : ''}</p></div>`;
-  document.getElementById('go').onclick = () => { tvState.started = true; audio(); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
+  $app.innerHTML = `<div class="tvwrap" style="place-content:center;text-align:center;display:grid;gap:3vh">${crest(160)}<h1 style="font-size:4vw">Ranger Road FC</h1><button class="btn white huge" id="go" style="margin:auto">Start TV screen 🔊</button><p style="color:#94a3b8">Tap to start. You should hear a whistle.<br>No sound? Turn the volume up, and on older iPhones flip the silent switch off.${canRun() ? '<br>Tap a team’s side to score, then tap who scored. Tap the clock to pause. ⋯ to edit goals.' : ''}</p></div>`;
+  document.getElementById('go').onclick = () => { tvState.started = true; audio(); setTimeout(() => whistle(1), 150); document.addEventListener('pointerdown', audio, { passive: true }); tvControls(); try { document.documentElement.requestFullscreen?.(); } catch { } tvRender(); setInterval(tickClocks, 250); setInterval(tvRender, 15000); };
 }
 function tvRender() {
   if (!tvState.started) return;
@@ -945,6 +945,7 @@ function tvRender() {
   tvState.lastGoals = ids; tvState.scorers = Object.fromEntries(S.goals.map(g => [g.id, g.scorer_id]));
   if (n.gussie) loadGussie();
   const runner = canRun();
+  crowdBed(!!live && live.status === 'live' && remainMs(live) > 0);
   if (live || (ts.length >= 2 && n.status !== 'complete')) {
     let html;
     if (live) {
@@ -990,9 +991,40 @@ function tvRender() {
   if (runner) { const mb = document.createElement('button'); mb.className = 'tvmenu'; mb.id = 'tvmenu'; mb.textContent = '⋯'; document.body.querySelector('.tvwrap').appendChild(mb); tvWire(null); }
 }
 let actx;
-function audio() { try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch { } }
+let keepAlive, speechReady = false, bed = null;
+// Unlock sound. Must run inside a tap. Uses the "playback" audio session so the iPhone silent switch doesn't mute it.
+function audio() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { }
+  try {
+    if (!keepAlive) {
+      const sr = 8000, n = sr / 2, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+      keepAlive = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); keepAlive.loop = true; keepAlive.setAttribute('playsinline', '');
+    }
+    keepAlive.play().catch(() => { });
+  } catch { }
+  try { actx ||= new (window.AudioContext || window.webkitAudioContext)(); if (actx.state !== 'running') actx.resume(); } catch { }
+  if (!speechReady && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); speechReady = true; } catch { } }
+}
+function noiseBuf(sec) { const len = Math.floor(actx.sampleRate * sec), buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0); let b0 = 0, b1 = 0, b2 = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = .99765 * b0 + w * .099; b1 = .963 * b1 + w * .2965; b2 = .57 * b2 + w * 1.0527; d[i] = (b0 + b1 + b2 + w * .1848) * .2; } return buf; }
+// Low crowd murmur that runs while a match is live
+function crowdBed(on) {
+  if (!actx) return;
+  if (on && !tvState.muted) {
+    if (bed) return;
+    const s = actx.createBufferSource(); s.buffer = noiseBuf(6); s.loop = true;
+    const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.5;
+    const g = actx.createGain(); g.gain.value = 0; const lfo = actx.createOscillator(), lg = actx.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 0.03; lfo.connect(lg); lg.connect(g.gain);
+    s.connect(f); f.connect(g); g.connect(actx.destination); s.start(); lfo.start();
+    g.gain.linearRampToValueAtTime(0.1, actx.currentTime + 2);
+    bed = { s, g, lfo };
+  } else if (bed) {
+    const b = bed; bed = null; b.g.gain.cancelScheduledValues(actx.currentTime); b.g.gain.setValueAtTime(b.g.gain.value, actx.currentTime); b.g.gain.linearRampToValueAtTime(0, actx.currentTime + 1.5);
+    setTimeout(() => { try { b.s.stop(); b.lfo.stop(); } catch { } }, 1700);
+  }
+}
 function whistle(times = 1) {
-  if (tvState.muted || !actx) return;
+  if (tvState.muted || !actx) return; audio();
   for (let k = 0; k < times; k++) {
     const t0 = actx.currentTime + k * 0.55, len = times === 3 && k === 2 ? 1.1 : 0.4;
     const o = actx.createOscillator(), g = actx.createGain(), lfo = actx.createOscillator(), lg = actx.createGain();
@@ -1001,20 +1033,22 @@ function whistle(times = 1) {
     o.connect(g); g.connect(actx.destination); o.start(t0); lfo.start(t0); o.stop(t0 + len); lfo.stop(t0 + len);
   }
 }
-function crowd(sec = 2.5) {
-  if (tvState.muted || !actx) return;
-  const len = actx.sampleRate * sec, buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) { const env = Math.min(1, i / (actx.sampleRate * 0.3)) * Math.min(1, (len - i) / (actx.sampleRate * 0.8)); d[i] = (Math.random() * 2 - 1) * env * 0.5; }
-  const s = actx.createBufferSource(), f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.6; s.buffer = buf; s.connect(f); f.connect(actx.destination); s.start();
+function crowd(sec = 3.5) {
+  if (tvState.muted || !actx) return; audio();
+  const t0 = actx.currentTime, s = actx.createBufferSource(); s.buffer = noiseBuf(sec);
+  const f1 = actx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 900; f1.Q.value = 0.4;
+  const f2 = actx.createBiquadFilter(); f2.type = 'peaking'; f2.frequency.value = 2400; f2.gain.value = 8;
+  const g = actx.createGain(); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(1.4, t0 + 0.35); g.gain.setValueAtTime(1.4, t0 + sec * 0.45); g.gain.linearRampToValueAtTime(0, t0 + sec);
+  s.connect(f1); f1.connect(f2); f2.connect(g); g.connect(actx.destination); s.start(t0);
 }
-function say(text, rate = 1, pitch = 1) { if (tvState.muted || !window.speechSynthesis) return; const u = new SpeechSynthesisUtterance(text); u.rate = rate; u.pitch = pitch; u.lang = 'en-ZA'; speechSynthesis.speak(u); }
+function say(text, rate = 1, pitch = 1) { if (tvState.muted || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.rate = rate; u.pitch = pitch; u.lang = 'en-ZA'; speechSynthesis.speak(u); }
 function tvCues(m, rem) {
   const c = tvState.cues[m.id] ||= {}; const dur = m.duration_s * 1000;
   if (!c.kick && m.status === 'live' && dur - rem < 4000) { c.kick = 1; whistle(1); }
   if (!c.kick) c.kick = 1;
   if (!c.half && rem <= dur / 2 && rem > dur / 2 - 3000 && m.status === 'live') { c.half = 1; say('Halfway'); }
   if (!c.one && rem <= 60000 && rem > 57000 && m.status === 'live') { c.one = 1; say('One minute left'); }
-  if (!c.end && rem <= 0 && m.status !== 'finished') { c.end = 1; whistle(3); }
+  if (!c.end && rem <= 0 && m.status !== 'finished') { c.end = 1; whistle(3); crowdBed(false); }
 }
 function goalFx(g, update) {
   const p = S.byId[g.scorer_id]; const n = S.night;
@@ -1105,12 +1139,13 @@ function tvMenu() {
   let el = document.getElementById('tvpick');
   if (!el) { el = document.createElement('div'); el.id = 'tvpick'; el.className = 'tvpick'; document.body.appendChild(el); }
   const lv = liveMatch();
-  el.innerHTML = `<div class="strip"><button data-m="gus">${S.night.gussie ? '🍻 Gussie mode: ON' : '🍻 Gussie mode: off'}</button><button data-m="snd">${tvState.muted ? '🔇 Sound: off' : '🔊 Sound: on'}</button>${tvGoalsMatch() ? '<button data-m="edit">✏️ Edit goals</button>' : ''}${lv ? '<button data-m="fin">Finish match now</button>' : ''}<button data-m="x" class="ghost">Close</button></div>`;
+  el.innerHTML = `<div class="strip"><button data-m="gus">${S.night.gussie ? '🍻 Gussie mode: ON' : '🍻 Gussie mode: off'}</button><button data-m="snd">${tvState.muted ? '🔇 Sound: off' : '🔊 Sound: on'}</button><button data-m="test">🔔 Test sound</button>${tvGoalsMatch() ? '<button data-m="edit">✏️ Edit goals</button>' : ''}${lv ? '<button data-m="fin">Finish match now</button>' : ''}<button data-m="x" class="ghost">Close</button></div>`;
   el.hidden = false; clearTimeout(tvStrip.t); tvStrip.t = setTimeout(() => el.hidden = true, 10000);
   el.onclick = async e => {
     const b = e.target.closest('button'); if (!b) return; el.hidden = true; const m = b.dataset.m;
     if (m === 'gus') { await run(sb.rpc('set_gussie', { p_night: S.night.id, p_on: !S.night.gussie }), S.night.gussie ? 'Gussie mode off' : 'Gussie mode on 🍻'); await loadNight(S.night.id); if (S.night.gussie) loadGussie(true); tvRender(); }
-    else if (m === 'snd') { tvState.muted = !tvState.muted; audio(); }
+    else if (m === 'snd') { tvState.muted = !tvState.muted; audio(); tvRender(); }
+    else if (m === 'test') { audio(); whistle(1); setTimeout(() => crowd(2.5), 600); setTimeout(() => say('Laduma!', 0.85, 1.1), 900); }
     else if (m === 'fin' && liveMatch()) await finishMatch(liveMatch());
     else if (m === 'edit') tvEditGoals();
   };
