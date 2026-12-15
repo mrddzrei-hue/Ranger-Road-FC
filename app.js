@@ -839,8 +839,29 @@ async function signinPage(msg) {
   $app.innerHTML = `<div class="auth">${crest(96)}<h1>Your club. Your Wednesday.</h1>${msg ? `<p class="status-out">${esc(msg)}</p>` : ''}<div id="box"><p class="mute">Loading…</p></div>${sponsorsHtml()}</div>`;
   const box = document.getElementById('box');
   if (!token) {
-    box.innerHTML = `<p>Open the Ranger Road link from the WhatsApp group to sign in. Or paste it here:</p><div class="form"><input class="i" id="lnk" placeholder="Paste the link"><button class="btn" id="go">Continue</button></div>`;
-    box.querySelector('#go').onclick = () => { try { const u = new URL(box.querySelector('#lnk').value.trim()); const t = u.searchParams.get('rsvp') || u.searchParams.get('join'); if (t) { ls.set('rrfc_token', t); S.rsvpToken = t; signinPage(); } else toast('That doesn’t look like the club link'); } catch { toast('That doesn’t look like the club link'); } };
+    box.innerHTML = `<div class="form">
+      <input class="i" id="nm" placeholder="Your name or nickname" autocomplete="username" autocapitalize="words" value="${esc(ls.get('rrfc_name') || '')}">
+      <input class="i" id="p" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="btn huge" id="go">Sign in</button></div>
+      <p class="small mute" style="margin-top:10px">Forgot your password? Ask Wayne or Dylano for a reset link.</p>
+      <div class="card" style="margin-top:18px;text-align:left"><b>First time?</b><p class="small mute" style="margin-top:4px">Open the <b>join link</b> from the Ranger Road WhatsApp group. Tap your name and choose a password. Takes 20 seconds.</p>
+      <button class="link small" id="paste" style="margin-top:6px">Have the link? Paste it here</button><div id="pl" hidden class="form" style="margin-top:8px"><input class="i" id="lnk" placeholder="Paste the link"><button class="btn" id="lgo">Continue</button></div></div>`;
+    const go = async () => {
+      const nm = box.querySelector('#nm').value.trim(), pw = box.querySelector('#p').value;
+      if (!nm) return toast('Type your name'); if (!pw) return toast('Type your password');
+      const btn = box.querySelector('#go'); btn.disabled = true; btn.textContent = 'Signing in…';
+      try {
+        const r = await fn('signin_lookup', { name: nm });
+        const { error } = await sb.auth.signInWithPassword({ email: r.email, password: pw });
+        if (error) throw new Error('Wrong password. Try again, or ask for a reset link.');
+        ls.set('rrfc_me', r.member_id); ls.set('rrfc_name', nm);
+        location.replace(qs.get('tv') ? origin + '?tv=1' : origin + location.hash);
+      } catch (e) { toast(e.message || 'Couldn’t sign in'); btn.disabled = false; btn.textContent = 'Sign in'; }
+    };
+    box.querySelector('#go').onclick = go;
+    box.querySelector('#p').onkeydown = e => { if (e.key === 'Enter') go(); };
+    box.querySelector('#paste').onclick = () => { box.querySelector('#pl').hidden = false; box.querySelector('#lnk').focus(); };
+    box.querySelector('#lgo').onclick = () => { try { const u = new URL(box.querySelector('#lnk').value.trim()); const j = u.searchParams.get('join'); if (j) { location.href = origin + '?join=' + encodeURIComponent(j); return; } const t = u.searchParams.get('rsvp'); if (t) { ls.set('rrfc_token', t); S.rsvpToken = t; signinPage(); } else toast('That doesn’t look like the club link'); } catch { toast('That doesn’t look like the club link'); } };
     return;
   }
   let d; try { d = await clubList(token); } catch (e) { ls.del('rrfc_token'); S.rsvpToken = null; return signinPage(e.message); }
