@@ -1040,6 +1040,10 @@ async function loadSounds() {
       data.forEach(x => { const url = (su || []).find(s => s.path === x.path)?.signedUrl; if (!url || !x.slot) return; const a = new Audio(url); if (x.slot === 'player') { if (x.member_id) (L['p:' + x.member_id] ||= []).push(a), a.preload = 'auto'; return; } a.preload = 'auto'; a.setAttribute('playsinline', ''); if (x.slot === 'ambience') a.loop = true; (L[x.slot] ||= []).push(a); });
     }
     snd.list = L; snd.loaded = true;
+    const { data: pv } = await sb.from('gussie_media').select('*').eq('slot', 'player').in('kind', ['image', 'video']);
+    const V = {};
+    if (pv?.length) { const { data: su2 } = await sb.storage.from('gussie').createSignedUrls(pv.map(x => x.path), 43200); pv.forEach(x => { const url = (su2 || []).find(s => s.path === x.path)?.signedUrl; if (url && x.member_id) { V[x.member_id] = { url, kind: x.kind }; if (x.kind === 'image') { const i = new Image(); i.src = url; } } }); }
+    snd.vis = V;
   } catch { }
 }
 // iPhones only let a page play a sound file after a tap has "touched" it once
@@ -1092,12 +1096,16 @@ function goalFx(g, update) {
   }
   const med = (n.gussie && !update) ? pickGussie() : null;
   let html;
+  const pv = (!g.own_goal && g.scorer_id && snd.vis) ? snd.vis[g.scorer_id] : null;
+  const stick = pv ? (pv.kind === 'video' ? `<video class="pstick" src="${esc(pv.url)}" muted autoplay loop playsinline></video>` : `<img class="pstick" src="${esc(pv.url)}" alt="">`) : '';
   if (med) {
     const anim = ['run', 'kb', 'rise'][rand(3)];
     html = (med.kind === 'video' ? `<video class="bgm" src="${esc(med.url)}" muted autoplay loop playsinline></video>`
-      : `<img class="bgblur" src="${esc(med.url)}" alt=""><img class="bgm ${anim}" src="${esc(med.url)}" alt="">`) + `<div class="cap">${capHtml()}</div>`;
+      : `<img class="bgblur" src="${esc(med.url)}" alt=""><img class="bgm ${anim}" src="${esc(med.url)}" alt="">`) + `<div class="cap">${stick}${capHtml()}</div>`;
   } else if (n.gussie && g.own_goal) html = `<div><div class="emoji">🍺</div><div class="goal" style="font-size:9vw">YOU OWE A BEER</div><div class="who">${esc(who)}</div></div>`;
+  else if (n.gussie && stick) html = `<div class="pwrap"><div class="goal" style="color:${esc(t.color)};font-size:8vw">GOAL!</div>${stick}<div class="who">${esc(who)}</div></div>`;
   else if (n.gussie) { const v = ['⚽👙⚽', '🥥🥥', '😉 boing boing']; html = `<div><div class="emoji">${v[rand(v.length)]}</div><div class="goal" style="color:${esc(t.color)}">GOAL!</div><div class="who">${esc(who)}</div></div>`; }
+  else if (stick) html = `<div class="pwrap"><div class="goal" style="color:${esc(t.color)};font-size:8vw">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div>${stick}<div class="who">${esc(who)} · ${S.goals.filter(x => x.scorer_id === g.scorer_id && !x.own_goal).length} tonight</div></div>`;
   else html = `<div><div class="goal" style="color:${esc(t.color)}">${['GOAL!', 'LADUMA!', 'GOOOAL!'][rand(3)]}</div><div class="who">${p ? `${esc(name(p))} · ${S.goals.filter(x => x.scorer_id === g.scorer_id && !x.own_goal).length} tonight` : esc(t.name)}</div></div>`;
   if (!update) {
     if (n.gussie && g.own_goal) say('Oh dear. You owe a beer.', 0.9, 0.8);
@@ -1119,7 +1127,7 @@ async function loadGussie(force) {
   if (gussie.busy || (!force && gussie.t && Date.now() - gussie.t < 30 * 60000)) return;
   gussie.busy = true;
   try {
-    const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']);
+    const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']).is('slot', null);
     if (!data?.length) { gussie.list = []; gussie.t = Date.now(); return; }
     const { data: su } = await sb.storage.from('gussie').createSignedUrls(data.map(x => x.path), 43200);
     gussie.list = data.map(x => ({ kind: x.kind, url: (su || []).find(s => s.path === x.path)?.signedUrl })).filter(x => x.url);
@@ -1133,7 +1141,7 @@ function pickGussie() {
   gussie.last = i; return L[i];
 }
 async function gussieSheet() {
-  const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']).order('created_at', { ascending: false });
+  const { data } = await sb.from('gussie_media').select('*').in('kind', ['image', 'video']).is('slot', null).order('created_at', { ascending: false });
   const list = data || []; const urls = {};
   if (list.length) { const { data: su } = await sb.storage.from('gussie').createSignedUrls(list.map(x => x.path), 3600); (su || []).forEach(x => urls[x.path] = x.signedUrl); }
   sheet(`<h2>Gussie gallery 🍻</h2><p class="mute small">Photos, GIFs and short clips that fill the TV when someone scores in Gussie mode. A different one each goal. Only owners can add or remove them. Keep it cheeky, not explicit, and only use pictures you’re allowed to share. Up to 50 MB each.</p>
@@ -1178,10 +1186,12 @@ async function soundsSheet() {
     ${SLOTS.map(([k, t, d]) => { const mine = rows.filter(r => r.slot === k); return `<div class="card" style="margin-top:12px"><b>${t}</b><p class="small mute" style="margin-top:2px">${d}</p>
       ${mine.map((r, i) => `<div class="row" style="gap:8px;margin-top:8px;align-items:center"><button class="btn soft" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button><span class="grow small">${t} ${mine.length > 1 ? i + 1 : ''}</span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
       <div class="row" style="gap:8px;margin-top:10px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="${k}" hidden></label><button class="btn soft" style="flex:1" data-rec="${k}">🎙 Record</button></div></div>`; }).join('')}
-    <div class="card" style="margin-top:12px"><b>Player goal sounds ⭐</b><p class="small mute" style="margin-top:2px">A player’s own sound when <i>they</i> score, like “THE BADGER!” for Trevor. Plays after the cheer, instead of the normal shout.</p>
-      ${rows.filter(r => r.slot === 'player').map(r => `<div class="row" style="gap:8px;margin-top:8px;align-items:center"><button class="btn soft" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button><span class="grow small"><b>${esc(S.byId[r.member_id] ? name(S.byId[r.member_id]) : 'Player')}</b></span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
+    <div class="card" style="margin-top:12px"><b>Player goal moments ⭐</b><p class="small mute" style="margin-top:2px">A player’s own sound and picture when <i>they</i> score, like “THE BADGER!” and his sticker for Trevor. The sound plays after the cheer, instead of the normal shout.</p>
+      ${rows.filter(r => r.slot === 'player').map(r => `<div class="row" style="gap:8px;margin-top:8px;align-items:center">${r.kind === 'sound' ? `<button class="btn soft" data-play="${esc(urls[r.path] || '')}" style="padding:6px 12px">▶</button>` : `<img src="${esc(urls[r.path] || '')}" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#0f172a" alt="">`}<span class="grow small"><b>${esc(S.byId[r.member_id] ? name(S.byId[r.member_id]) : 'Player')}</b> · ${r.kind === 'sound' ? 'sound' : 'picture'}</span><button class="link" data-del="${r.id}" data-path="${esc(r.path)}">Remove</button></div>`).join('') || '<p class="small mute" style="margin-top:6px">Nothing yet</p>'}
       <select class="i" id="pp" style="margin-top:10px"><option value="">Choose a player…</option>${S.members.filter(m => m.active).sort((a, b) => name(a).localeCompare(name(b))).map(m => `<option value="${m.id}">${esc(name(m))}</option>`).join('')}</select>
-      <div class="row" style="gap:8px;margin-top:8px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="player" hidden></label><button class="btn soft" style="flex:1" data-rec="player">🎙 Record</button></div></div>`, p => {
+      <div class="row" style="gap:8px;margin-top:8px"><label class="btn" style="flex:1">⬆ Upload<input type="file" accept="audio/*,.m4a,.mp3,.wav" data-up="player" hidden></label><button class="btn soft" style="flex:1" data-rec="player">🎙 Record</button></div>
+      <label class="btn soft full" style="margin-top:8px">🖼 Add a picture or sticker<input type="file" accept="image/*,video/mp4,.webp,.gif" id="ppic" hidden></label>
+      <p class="small mute" style="margin-top:6px">The picture pops up big on the TV when they score. Animated stickers (WebP or GIF) work. One per player: a new one replaces the old.</p></div>`, p => {
     const who = () => p.querySelector('#pp').value;
     p.querySelectorAll('[data-play]').forEach(b => b.onclick = () => { const a = new Audio(b.dataset.play); a.play().catch(() => toast('Couldn’t play that one')); });
     p.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await sb.storage.from('gussie').remove([b.dataset.path]); await run(sb.from('gussie_media').delete().eq('id', b.dataset.del), 'Removed'); soundsSheet(); });
@@ -1190,6 +1200,21 @@ async function soundsSheet() {
       if (inp.dataset.up === 'player' && !who()) { inp.value = ''; return toast('Choose the player first'); }
       toast('Uploading…'); try { await saveSound(inp.dataset.up, f, f.name, inp.dataset.up === 'player' ? who() : null); toast('Added 🔊'); } catch (e) { toast(e.message || 'Upload failed'); } soundsSheet();
     });
+    p.querySelector('#ppic').onchange = async e => {
+      const f = e.target.files[0]; if (!f) return; const m = who(); if (!m) { e.target.value = ''; return toast('Choose the player first'); }
+      if (f.size > 20 * 1024 * 1024) return toast('Keep it under 20 MB');
+      toast('Uploading…');
+      try {
+        const old = rows.filter(r => r.slot === 'player' && r.member_id === m && r.kind !== 'sound');
+        if (old.length) { await sb.storage.from('gussie').remove(old.map(r => r.path)); await sb.from('gussie_media').delete().in('id', old.map(r => r.id)); }
+        const ext = (f.name.split('.').pop() || 'webp').replace(/\W/g, ''); const path = `player-pic-${m}-${Date.now()}.${ext}`;
+        const type = f.type || ({ webp: 'image/webp', gif: 'image/gif', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', mp4: 'video/mp4' }[ext.toLowerCase()] || 'image/webp');
+        const { error } = await sb.storage.from('gussie').upload(path, f, { contentType: type }); if (error) throw error;
+        await run(sb.from('gussie_media').insert({ path, kind: type.startsWith('video') ? 'video' : 'image', slot: 'player', member_id: m, added_by: S.me.id }));
+        toast('Added 🖼');
+      } catch (err) { toast(err.message || 'Upload failed'); }
+      soundsSheet();
+    };
     p.querySelectorAll('[data-rec]').forEach(b => b.onclick = async () => {
       if (b.rec) { b.rec.stop(); return; }
       if (b.dataset.rec === 'player' && !who()) return toast('Choose the player first');
